@@ -1031,19 +1031,22 @@
           toast("Flight saved");
         },
         delf: (d) => {
-          const f = fOf(d.f);
-          if (sessOf(f.id)) {
-            toast("Flights with turnaround records cannot be deleted");
-            return;
-          }
+          const f = fOf(d.f),
+            x = sessOf(f.id);
           ask(
             "Delete flight?",
-            `Delete ${esc(f.no)} (${fdate(f.date)})?`,
+            `Delete ${esc(f.no)} (${fdate(f.date)})?` +
+              (x
+                ? `<br><b class="text-red-600">This flight has ${x.status === "active" ? "an active" : "a completed"} turnaround record. It will be permanently deleted too.</b>`
+                : ""),
             "DELETE",
             () => {
-              S.flights = S.flights.filter((x) => x.id !== f.id);
+              S.flights = S.flights.filter((z) => z.id !== f.id);
+              S.sessions = S.sessions.filter((z) => z.fid !== f.id);
+              if (cur && !sOf(cur)) cur = null;
               save();
               render();
+              toast("Flight deleted");
             },
           );
         },
