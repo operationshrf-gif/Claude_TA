@@ -133,7 +133,9 @@
                 id="netd"
                 class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"
               ></span>
-              <span id="net">LIVE RAMP</span>
+              <span id="net" data-a="syncinfo" class="cursor-pointer"
+                >LIVE RAMP</span
+              >
             </div>
           </div>
         </div>
@@ -182,9 +184,11 @@
           "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJnbXB5ZW9hbHJ3aHVkdnpoYmVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4ODc5MzQsImV4cCI6MjExMTQ2MzkzNH0.Av8x7tlP13fLEO6sOP664gzp7HkcByUNoeZgULjFtWc";
       const SB =
         window.supabase && SUPABASE_URL && SUPABASE_ANON_KEY
-          ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-              realtime: { params: { eventsPerSecond: 20 } },
-            })
+          ? window.supabase.createClient(
+              SUPABASE_URL.trim().replace(/\/(rest\/v1)?\/?$/, ""),
+              SUPABASE_ANON_KEY.trim(),
+              { realtime: { params: { eventsPerSecond: 20 } } },
+            )
           : null;
       const $ = (s) => document.querySelector(s),
         pad = (n) => String(n).padStart(2, "0");
@@ -1092,6 +1096,37 @@
           save();
           render();
         },
+        syncinfo: () => {
+          if (!SB) {
+            modal(
+              `<h3 class="font-semibold text-primary text-lg">Local mode</h3><div class="text-sm text-gray-600 mt-2">Supabase is not configured (or the Supabase library did not load). Check SUPABASE_URL and SUPABASE_ANON_KEY at the top of the script and your internet connection.</div><button data-a="close" class="w-full mt-4 ${BTN}">OK</button>`,
+            );
+            return;
+          }
+          const e = lastErr,
+            m = e ? (e.msg + " " + e.code + " " + e.hint).toLowerCase() : "";
+          const tip = !e
+            ? "No errors."
+            : /relation|schema cache|pgrst205|42p01|does not exist/.test(m)
+              ? "The tables do not exist. Run supabase-setup.sql in the Supabase SQL Editor."
+              : /row-level|42501|permission denied|policy/.test(m)
+                ? "Access rules block the app. Re-run supabase-setup.sql (it creates the policies)."
+                : /api key|jwt|apikey|invalid/.test(m)
+                  ? "The API key looks wrong. Use the anon/publishable key from Project Settings > API (not service_role)."
+                  : /fetch|network|load failed/.test(m)
+                    ? "Cannot reach Supabase. Check SUPABASE_URL (https://xxxx.supabase.co) and your connection."
+                    : "See the message above.";
+          modal(
+            `<div class="flex items-center justify-between mb-3"><h3 class="font-semibold text-primary text-lg">Sync status</h3><button data-a="close"><span class="material-symbols-outlined">close</span></button></div><div class="text-sm space-y-1"><div>Online: <b>${navigator.onLine}</b></div><div>Realtime: <b>${rtOn ? "connected" : "not connected"}</b></div><div>Queued changes: <b>${Object.keys(S.q || {}).length}</b></div><div>Last sync: <b>${S.synced ? new Date(S.synced).toLocaleTimeString() : "never"}</b></div></div>${e ? `<div class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words"><b>Error:</b> ${esc(e.msg)} ${esc(e.code)}<br>${esc(e.hint)}</div>` : ""}<div class="mt-3 text-sm text-gray-600">${tip}</div><button data-a="retry" class="w-full mt-4 ${BTN}">RETRY NOW</button>`,
+          );
+        },
+        retry: () => {
+          closeM();
+          lastErr = null;
+          net();
+          pull();
+          flush();
+        },
         gpuNu: (d) => {
           const s = sOf(d.s),
             t = (s.tasks.gpu = s.tasks.gpu || {});
@@ -1396,7 +1431,13 @@
       /* ================= SUPABASE REAL-TIME SYNC (offline-first, record-level, last-write-wins + session merge) ================= */
       let rtOn = 0,
         syncing = 0,
-        pt;
+        pt,
+        lastErr = null;
+      const errOf = (e) => ({
+        msg: (e && e.message) || String(e),
+        code: (e && e.code) || "",
+        hint: (e && e.hint) || "",
+      });
       const hs = (o) => JSON.stringify({ ...o, _u: 0 });
       function stamp() {
         // detect changed / deleted records and queue them for upload
@@ -1477,10 +1518,12 @@
               delete S.q[k];
           });
           S.synced = Date.now();
+          lastErr = null;
         } catch (e) {
           ok = 0;
+          lastErr = errOf(e);
           console.warn("Supabase push failed", e);
-          setTimeout(flush, 5000);
+          setTimeout(flush, 8000);
         }
         syncing = 0;
         try {
@@ -1585,9 +1628,12 @@
           S.lastPull = mx;
           S.synced = Date.now();
         } catch (e) {
+          lastErr = errOf(e);
           console.warn("Supabase pull failed", e);
+          net();
           return;
         }
+        lastErr = null;
         applied(ch);
         if (!ch) {
           try {
@@ -1635,6 +1681,9 @@
         } else if (!on) {
           t = "OFFLINE – " + q + " QUEUED";
           c = "bg-orange-500";
+        } else if (lastErr) {
+          t = "SYNC ERROR – TAP FOR DETAILS";
+          c = "bg-red-500";
         } else if (syncing || q) {
           t = "SYNCING…";
           c = "bg-blue-500 animate-pulse";
