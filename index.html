@@ -533,6 +533,10 @@
         `<div class="flex items-center justify-between"><h2 class="font-headline font-semibold text-primary text-xl">${t}</h2></div>`;
       const empty = (i, t) =>
         `<div class="bg-white rounded-xl p-8 shadow-sm border border-gray-200 text-center text-gray-500"><span class="material-symbols-outlined text-4xl text-gray-300">${i}</span><div class="mt-2 text-sm">${t}</div></div>`;
+      const isDone = (f) => {
+        const x = sessOf(f.id);
+        return !!x && x.status === "completed";
+      };
       const byTime = (a, b) => toMs(a.date, a.sta) - toMs(b.date, b.sta);
       const BTN =
         "bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-sm tap-active transition-all flex items-center justify-center gap-2 min-h-[48px]";
@@ -569,10 +573,20 @@
         const l = S.flights
           .filter(
             (f) =>
+              !isDone(f) &&
               (!q.d || f.date === q.d) &&
               (!q.f || f.no === q.f) &&
               (!k ||
-                [f.no, f.reg, f.type, f.origin, f.dest, f.remarks, f.stand]
+                [
+                  f.no,
+                  f.reg,
+                  f.type,
+                  f.origin,
+                  f.dest,
+                  f.remarks,
+                  f.stand,
+                  f.checkin,
+                ]
                   .join(" ")
                   .toLowerCase()
                   .includes(k)),
@@ -583,7 +597,13 @@
           : empty("flight", "No flights found");
       }
       function filters(o) {
-        const nos = [...new Set(S.flights.map((f) => f.no))].sort();
+        const nos = [
+          ...new Set(
+            S.flights
+              .filter((f) => (o === "cmp" ? isDone(f) : !isDone(f)))
+              .map((f) => f.no),
+          ),
+        ].sort();
         return `<div class="space-y-2"><input data-in="${o}" data-f="s" class="${inp}" placeholder="Search flight, registration, destination..." value="${esc(Q[o].s)}"/><div class="grid grid-cols-2 gap-2"><input data-in="${o}" data-f="d" type="date" class="${inp}" value="${Q[o].d}"/><select data-in="${o}" data-f="f" class="${inp}"><option value="">All flight numbers</option>${nos.map((n) => `<option ${Q[o].f === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div></div>`;
       }
       function vSch() {
@@ -604,7 +624,7 @@
         return `<div data-a="detail" data-f="${f.id}" class="bg-white rounded-xl p-4 shadow-sm border border-gray-200 ${SC[st]} cursor-pointer">
 <div class="flex items-start justify-between"><div><div class="font-bold text-primary text-lg">${esc(f.no)}</div><div class="text-xs text-gray-500">${esc(f.reg)} • ${esc(f.type)}</div></div>${badge(st, !x ? "SCHEDULED" : x.status === "active" ? "ACTIVE" : "COMPLETED")}</div>
 <div class="grid grid-cols-3 gap-2 text-center mt-3 text-xs"><div class="bg-gray-50 rounded-lg p-2 border border-gray-200"><div class="text-gray-500">STA</div><div class="font-bold text-primary">${f.sta}</div></div><div class="bg-gray-50 rounded-lg p-2 border border-gray-200"><div class="text-gray-500">STD</div><div class="font-bold text-primary">${f.std}</div></div><div class="bg-gray-50 rounded-lg p-2 border border-gray-200"><div class="text-gray-500">DATE</div><div class="font-bold text-primary">${fdate(f.date).slice(0, 6)}</div></div></div>
-<div class="text-xs text-gray-500 mt-2">${esc(f.origin)} → ${esc(f.dest)} • Stand ${esc(f.stand || "-")}${f.remarks ? " • " + esc(f.remarks) : ""}</div>
+<div class="text-xs text-gray-500 mt-2">${esc(f.origin)} → ${esc(f.dest)} • Stand ${esc(f.stand || "-")}${f.checkin ? " • Check-in " + esc(f.checkin) : ""}${f.remarks ? " • " + esc(f.remarks) : ""}</div>
 <div class="flex gap-2 mt-3">${btn}<button data-a="fform" data-f="${f.id}" class="w-12 min-h-[48px] border-2 border-blue-500 text-blue-500 rounded-lg tap-active flex items-center justify-center"><span class="material-symbols-outlined">edit</span></button><button data-a="delf" data-f="${f.id}" class="w-12 min-h-[48px] border-2 border-red-400 text-red-500 rounded-lg tap-active flex items-center justify-center"><span class="material-symbols-outlined">delete</span></button></div></div>`;
       }
       function upCard(f) {
@@ -833,7 +853,7 @@
         const s = sOf(sid);
         rep = sid;
         modal(
-          `<div class="flex items-center justify-between mb-3"><h3 class="font-semibold text-primary text-lg">Turnaround Report</h3><button data-a="close" class="p-1"><span class="material-symbols-outlined">close</span></button></div>${repHead(s)}<div class="font-semibold text-primary mt-4 mb-2">Activity Timeline</div><div class="overflow-x-auto">${repTable(s, true)}</div><div class="text-xs text-gray-400 mt-1">Tap a time to correct it (supervisor PIN required).</div><div class="font-semibold text-primary mt-4">Audit Trail</div>${auditHTML(s)}<div class="grid grid-cols-2 gap-3 mt-4"><button data-a="exp" data-t="pdf" data-s="${s.id}" class="min-h-[48px] border-2 border-blue-500 text-blue-600 font-semibold rounded-lg tap-active">EXPORT PDF</button><button data-a="exp" data-t="xls" data-s="${s.id}" class="min-h-[48px] border-2 border-green-600 text-green-700 font-semibold rounded-lg tap-active">EXPORT EXCEL</button></div>`,
+          `<div class="flex items-center justify-between mb-3"><h3 class="font-semibold text-primary text-lg">Turnaround Report</h3><button data-a="close" class="p-1"><span class="material-symbols-outlined">close</span></button></div>${repHead(s)}<div class="font-semibold text-primary mt-4 mb-2">Activity Timeline</div><div class="overflow-x-auto">${repTable(s, true)}</div><div class="text-xs text-gray-400 mt-1">Tap a time to correct it (supervisor PIN required).</div><div class="font-semibold text-primary mt-4">Audit Trail</div>${auditHTML(s)}<div class="grid grid-cols-2 gap-3 mt-4"><button data-a="exp" data-t="pdf" data-s="${s.id}" class="min-h-[48px] border-2 border-blue-500 text-blue-600 font-semibold rounded-lg tap-active">EXPORT PDF</button><button data-a="exp" data-t="xls" data-s="${s.id}" class="min-h-[48px] border-2 border-green-600 text-green-700 font-semibold rounded-lg tap-active">EXPORT EXCEL</button></div><button data-a="delf" data-f="${s.fid}" class="w-full mt-3 min-h-[48px] border-2 border-red-400 text-red-500 font-semibold rounded-lg tap-active flex items-center justify-center gap-2"><span class="material-symbols-outlined">delete</span>DELETE FLIGHT & RECORD</button>`,
           true,
         );
       }
@@ -960,6 +980,7 @@
               ["STD", f.std],
               ["Date", fdate(f.date)],
               ["Stand", f.stand || "-"],
+              ["Check-in Time", f.checkin || "-"],
             ]
               .map(
                 (a) =>
@@ -983,12 +1004,13 @@
                 std: "",
                 date: ds(new Date()),
                 stand: "",
+                checkin: "",
                 remarks: "",
               };
           const fld = (id, l, t, v, ph) =>
             `<label class="block text-xs text-gray-500">${l}<input id="ff_${id}" type="${t || "text"}" class="${inp} mt-1" value="${esc(v)}" placeholder="${ph || ""}"/></label>`;
           modal(
-            `<div class="flex items-center justify-between mb-3"><h3 class="font-semibold text-primary text-lg">${d.f ? "Edit" : "Add"} Flight</h3><button data-a="close"><span class="material-symbols-outlined">close</span></button></div><div class="grid grid-cols-2 gap-3">${fld("no", "Flight Number", "", f.no, "EK658") + fld("reg", "Aircraft Registration", "", f.reg, "A6-EEO") + fld("type", "Aircraft Type", "", f.type, "B777-300ER") + fld("stand", "Gate / Stand", "", f.stand, "C14") + fld("origin", "Origin", "", f.origin, "DXB") + fld("dest", "Destination", "", f.dest, "DXB") + fld("sta", "STA", "time", f.sta) + fld("std", "STD", "time", f.std) + fld("date", "Date", "date", f.date)}</div><label class="block text-xs text-gray-500 mt-3">Remarks<textarea id="ff_remarks" rows="2" class="${inp} mt-1">${esc(f.remarks)}</textarea></label><button data-a="saveF" data-f="${d.f || ""}" class="w-full mt-4 ${BTN}">SAVE FLIGHT</button>`,
+            `<div class="flex items-center justify-between mb-3"><h3 class="font-semibold text-primary text-lg">${d.f ? "Edit" : "Add"} Flight</h3><button data-a="close"><span class="material-symbols-outlined">close</span></button></div><div class="grid grid-cols-2 gap-3">${fld("no", "Flight Number", "", f.no, "EK658") + fld("reg", "Aircraft Registration", "", f.reg, "A6-EEO") + fld("type", "Aircraft Type", "", f.type, "B777-300ER") + fld("stand", "Gate / Stand", "", f.stand, "C14") + fld("checkin", "Check-in Time", "time", f.checkin) + fld("origin", "Origin", "", f.origin, "DXB") + fld("dest", "Destination", "", f.dest, "DXB") + fld("sta", "STA", "time", f.sta) + fld("std", "STD", "time", f.std) + fld("date", "Date", "date", f.date)}</div><label class="block text-xs text-gray-500 mt-3">Remarks<textarea id="ff_remarks" rows="2" class="${inp} mt-1">${esc(f.remarks)}</textarea></label><button data-a="saveF" data-f="${d.f || ""}" class="w-full mt-4 ${BTN}">SAVE FLIGHT</button>`,
           );
         },
         saveF: (d) => {
@@ -1003,6 +1025,7 @@
             std: g("std"),
             date: g("date"),
             stand: g("stand"),
+            checkin: g("checkin"),
             remarks: g("remarks"),
           };
           if (
@@ -1044,6 +1067,7 @@
               S.flights = S.flights.filter((z) => z.id !== f.id);
               S.sessions = S.sessions.filter((z) => z.fid !== f.id);
               if (cur && !sOf(cur)) cur = null;
+              rep = null;
               save();
               render();
               toast("Flight deleted");
