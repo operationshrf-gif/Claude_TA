@@ -1989,12 +1989,43 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
         code: (e && e.code) || "",
         hint: (e && e.hint) || "",
       });
-      const hs = (o) => JSON.stringify({ ...o, _u: 0 });
+      const canon = (o) =>
+        o && typeof o === "object"
+          ? Array.isArray(o)
+            ? "[" + o.map(canon).join(",") + "]"
+            : "{" +
+              Object.keys(o)
+                .filter((k) => o[k] !== undefined)
+                .sort()
+                .map((k) => JSON.stringify(k) + ":" + canon(o[k]))
+                .join(",") +
+              "}"
+          : JSON.stringify(o);
+      const hs = (o) => canon({ ...o, _u: 0 }); // key-order independent (Postgres jsonb reorders keys)
+      const withTO = (p, ms) =>
+        Promise.race([
+          p,
+          new Promise((_, r) =>
+            setTimeout(() => r(new Error("Request timed out")), ms || 15000),
+          ),
+        ]);
       function stamp() {
         // detect changed / deleted records and queue them for upload
         S.sent = S.sent || {};
         S.q = S.q || {};
         const seen = {};
+        if (S.hv !== 2) {
+          S.sent = {};
+          [
+            ["flights", S.flights],
+            ["sessions", S.sessions],
+          ].forEach(([t, l]) =>
+            l.forEach((o) => {
+              S.sent[t + ":" + o.id] = hs(o);
+            }),
+          );
+          S.hv = 2;
+        } // one-time: rebuild hashes, don't re-upload old data
         [
           ["flights", S.flights],
           ["sessions", S.sessions],
@@ -2055,9 +2086,9 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
           });
           for (const t of ["flights", "sessions"])
             if (rows[t].length) {
-              const { error } = await SB.from(t).upsert(rows[t], {
-                onConflict: "id",
-              });
+              const { error } = await withTO(
+                SB.from(t).upsert(rows[t], { onConflict: "id" }),
+              );
               if (error) throw error;
             }
           keys.forEach((k) => {
@@ -2166,10 +2197,12 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
           mx = S.lastPull || 0;
         try {
           for (const t of ["flights", "sessions"]) {
-            const { data, error } = await SB.from(t)
-              .select("*")
-              .gt("updated_at", Math.max(0, (S.lastPull || 0) - 3e5))
-              .order("updated_at");
+            const { data, error } = await withTO(
+              SB.from(t)
+                .select("*")
+                .gt("updated_at", Math.max(0, (S.lastPull || 0) - 3e5))
+                .order("updated_at"),
+            );
             if (error) throw error;
             (data || []).forEach((r) => {
               if (applyRow(t, r)) ch = 1;
@@ -2194,9 +2227,17 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
         flush();
         net();
       }
+      let rtCh = null;
       function subscribe() {
         if (!SB) return;
-        const ch = SB.channel("att-sync");
+        if (rtCh) {
+          try {
+            SB.removeChannel(rtCh);
+          } catch (e) {}
+        }
+        const ch = (rtCh = SB.channel(
+          "att-sync-" + Math.random().toString(36).slice(2, 8),
+        ));
         ["flights", "sessions"].forEach((t) =>
           ch.on(
             "postgres_changes",
@@ -2217,8 +2258,11 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
           if (st === "SUBSCRIBED") {
             rtOn = 1;
             pull();
-          } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(st))
+          } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(st)) {
             rtOn = 0;
+            clearTimeout(subscribe.t);
+            subscribe.t = setTimeout(subscribe, 5000);
+          }
           net();
         });
       }
@@ -2241,6 +2285,9 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
         } else if (rtOn) {
           t = "LIVE • SYNCED";
           c = "bg-green-500 animate-pulse";
+        } else if (S.synced) {
+          t = "SYNCED • POLLING";
+          c = "bg-yellow-500";
         } else {
           t = "CONNECTING…";
           c = "bg-yellow-500 animate-pulse";
@@ -2277,6 +2324,11 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
       pull();
       setInterval(tick, 1000);
       setInterval(pull, 60000);
+      setInterval(() => {
+        if (!SB || !navigator.onLine) return;
+        if (!rtOn) pull();
+        else if (!syncing && Object.keys(S.q || {}).length) flush();
+      }, 8000); // fallback polling + queue retry
     </script>
   </body>
 </html>
