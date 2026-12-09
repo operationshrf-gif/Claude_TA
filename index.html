@@ -1173,13 +1173,15 @@ ${frmBtns(f)}<div class="flex gap-2 overflow-x-auto pb-2">${tab("all", "ALL TASK
                     ? "Cannot reach Supabase. Check SUPABASE_URL (https://xxxx.supabase.co) and your connection."
                     : "See the message above.";
           modal(
-            `<div class="flex items-center justify-between mb-3"><h3 class="font-semibold text-primary text-lg">Sync status</h3><button data-a="close"><span class="material-symbols-outlined">close</span></button></div><div class="text-sm space-y-1"><div>Online: <b>${navigator.onLine}</b></div><div>Realtime: <b>${rtOn ? "connected" : "not connected"}</b></div><div>Queued changes: <b>${Object.keys(S.q || {}).length}</b></div><div>Last sync: <b>${S.synced ? new Date(S.synced).toLocaleTimeString() : "never"}</b></div></div>${e ? `<div class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words"><b>Error:</b> ${esc(e.msg)} ${esc(e.code)}<br>${esc(e.hint)}</div>` : ""}<div class="mt-3 text-sm text-gray-600">${tip}</div><button data-a="retry" class="w-full mt-4 ${BTN}">RETRY NOW</button>`,
+            `<div class="flex items-center justify-between mb-3"><h3 class="font-semibold text-primary text-lg">Sync status</h3><button data-a="close"><span class="material-symbols-outlined">close</span></button></div><div class="text-sm space-y-1"><div>Online: <b>${navigator.onLine}</b></div><div>Live updates: <b>${rtOn ? "connected" : "not connected (checking every 4s)"}</b></div>${!rtOn && rtErr ? `<div class="text-xs text-red-600 break-words">Reason: ${esc(rtErr)}</div>` : ""}<div>Queued changes: <b>${Object.keys(S.q || {}).length}</b></div><div>Last sync: <b>${S.synced ? new Date(S.synced).toLocaleTimeString() : "never"}</b></div></div>${e ? `<div class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words"><b>Error:</b> ${esc(e.msg)} ${esc(e.code)}<br>${esc(e.hint)}</div>` : ""}<div class="mt-3 text-sm text-gray-600">${tip}</div>${!rtOn ? `<div class="mt-3 text-sm text-gray-600">Live updates need Realtime enabled on the tables. In Supabase > SQL Editor run:</div><pre class="mt-1 p-2 bg-gray-100 rounded text-xs overflow-x-auto select-all">alter publication supabase_realtime\nadd table public.flights, public.sessions;</pre><div class="mt-1 text-xs text-gray-500">If it says "already member of publication", Realtime is on for the tables – then the network on this device is probably blocking WebSockets (polling still keeps data in sync).</div>` : ""}<button data-a="retry" class="w-full mt-4 ${BTN}">RETRY NOW</button>`,
           );
         },
         retry: () => {
           closeM();
           lastErr = null;
+          rtFail = 0;
           net();
+          subscribe();
           pull();
           flush();
         },
@@ -1983,7 +1985,9 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
       let rtOn = 0,
         syncing = 0,
         pt,
-        lastErr = null;
+        lastErr = null,
+        rtErr = "",
+        rtFail = 0;
       const errOf = (e) => ({
         msg: (e && e.message) || String(e),
         code: (e && e.code) || "",
@@ -2254,14 +2258,22 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
             },
           ),
         );
-        ch.subscribe((st) => {
+        ch.subscribe((st, err) => {
+          if (ch !== rtCh) return; // ignore events from replaced channels
           if (st === "SUBSCRIBED") {
             rtOn = 1;
+            rtErr = "";
+            rtFail = 0;
             pull();
           } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(st)) {
             rtOn = 0;
+            rtErr = (err && err.message) || st;
+            console.warn("Realtime", st, err);
             clearTimeout(subscribe.t);
-            subscribe.t = setTimeout(subscribe, 5000);
+            subscribe.t = setTimeout(
+              subscribe,
+              Math.min(60000, 5000 * ++rtFail),
+            );
           }
           net();
         });
@@ -2328,7 +2340,7 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
         if (!SB || !navigator.onLine) return;
         if (!rtOn) pull();
         else if (!syncing && Object.keys(S.q || {}).length) flush();
-      }, 8000); // fallback polling + queue retry
+      }, 4000); // fallback polling + queue retry
     </script>
   </body>
 </html>
