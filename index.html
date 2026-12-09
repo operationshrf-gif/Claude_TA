@@ -689,9 +689,18 @@
         };
         const cards = [];
         if (show("t1")) cards.push(task1(s));
+        const doorOn = !!tinfo(s, "door").t.s;
         M.forEach((m) => {
-          if (show(m.k)) cards.push(taskCard(s, m));
+          if (show(m.k) && !(m.k === "door" && doorOn))
+            cards.push(taskCard(s, m));
         });
+        if (doorOn && show("door"))
+          cards.push(
+            taskCard(
+              s,
+              M.find((m) => m.k === "door"),
+            ),
+          );
         if (show("engine")) cards.push(engCard(s));
         return `<button data-a="nav" data-v="active" class="flex items-center gap-1 text-sm text-blue-600 font-semibold"><span class="material-symbols-outlined">arrow_back</span>All active</button>
 <div class="bg-primary text-on-primary rounded-2xl p-4 shadow-lg mb-4">
@@ -876,14 +885,18 @@ ${frmBtns(f)}<div class="flex gap-2 overflow-x-auto pb-2">${tab("all", "ALL TASK
           a.remove();
         }, 600);
       }
-      function printWin(title, body) {
+      const dash = (v) => {
+        v = String(v == null ? "" : v).trim();
+        return v ? esc(v) : "-";
+      };
+      function printWin(title, body, land) {
         const w = window.open("", "_blank");
         if (!w) {
           toast("Allow pop-ups to export PDF");
           return;
         }
         w.document.write(
-          `<html><head><title>${title}</title><style>body{font-family:Arial,sans-serif;color:#172B4D;padding:20px;font-size:12px}h2{color:#142B4A}table{border-collapse:collapse;width:100%;margin:8px 0}td,th{border:1px solid #ccc;padding:4px 6px;text-align:left}th{background:#eee}.grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}</style></head><body>${body}</body></html>`,
+          `<html><head><meta charset="utf-8"><title>${title}</title><style>@page{size:${land ? "A5 landscape" : "A5"};margin:7mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172B4D;margin:0;font-size:${land ? 7 : 9}px;line-height:1.25;-webkit-print-color-adjust:exact;print-color-adjust:exact}h2{color:#142B4A;font-size:13px;margin:0 0 4px}h3{font-size:10px;margin:7px 0 3px;color:#142B4A}table{border-collapse:collapse;width:100%;margin:3px 0}td,th{border:1px solid #999;padding:2px 3px;text-align:left;word-break:break-word}th{background:#eee}.grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;margin:3px 0}ol{margin:2px 0;padding-left:16px}p{margin:6px 0}tr{page-break-inside:avoid}</style></head><body>${body}</body></html>`,
         );
         w.document.close();
         w.focus();
@@ -930,7 +943,7 @@ ${frmBtns(f)}<div class="flex gap-2 overflow-x-auto pb-2">${tab("all", "ALL TASK
                 .join("; "),
               Math.ceil(totDelay(s) / 6e4),
             ]
-              .map((x) => `<td>${esc(x)}</td>`)
+              .map((x) => `<td>${esc(x) || "-"}</td>`)
               .join("")}</tr>`;
           })
           .join("")}</table>`;
@@ -1328,6 +1341,7 @@ ${frmBtns(f)}<div class="flex gap-2 overflow-x-auto pb-2">${tab("all", "ALL TASK
             printWin(
               "Completed Turnarounds",
               `<h2>Completed Turnarounds</h2>${listTable(l)}`,
+              true,
             );
           else
             dl(
@@ -1426,13 +1440,15 @@ ${frmBtns(f)}<div class="flex gap-2 overflow-x-auto pb-2">${tab("all", "ALL TASK
             ? "Instruction to shift staff"
             : "Issues / feedback from turnaround";
         bfCtx = { fid, k };
+        o.staff = [...o.staff, ...(o.eq || [])];
+        o.eq = [];
         const hd =
           '<div class="grid grid-cols-12 gap-1 text-xs text-gray-500 mb-1"><div class="col-span-5">NAME</div><div class="col-span-3">ATTENDANCE</div><div class="col-span-3">REMARKS</div></div>';
         modal(
           fhead(f, T) +
             `<div class="grid grid-cols-2 gap-3">${lab("bf_date", "Date", "date", o.date) + lab("bf_officer", "Duty Officer", "", o.officer) + lab("bf_ss", "Shift Start", "time", o.ss) + lab("bf_se", "Shift End", "time", o.se)}</div>
+<div class="grid grid-cols-2 gap-3 mt-3">${lab("bf_mobile", "Mobile", "", o.mobile) + lab("bf_radio", "Radio", "", o.radio)}</div>
 <div class="font-semibold text-primary mt-4 mb-2">Staff</div>${hd}${o.staff.map((x, i) => bfRow("staff", i, x)).join("")}<button data-a="bfAdd" data-g="staff" class="text-sm text-blue-600 font-semibold">+ Add staff</button>
-<div class="font-semibold text-primary mt-4 mb-2">Equipment</div><div class="grid grid-cols-2 gap-3 mb-2">${lab("bf_mobile", "Mobile", "", o.mobile) + lab("bf_radio", "Radio", "", o.radio)}</div>${hd}${o.eq.map((x, i) => bfRow("eq", i, x)).join("")}<button data-a="bfAdd" data-g="eq" class="text-sm text-blue-600 font-semibold">+ Add equipment staff</button>
 <div class="font-semibold text-primary mt-4 mb-2">${L}</div>${[0, 1, 2].map((i) => `<input id="bf_i${i}" class="${inp} mb-1" placeholder="${i + 1}." value="${esc(o.ins[i])}"/>`).join("")}
 <label class="block text-xs text-gray-500 mt-2">Remarks<textarea id="bf_rem" rows="2" class="${inp} mt-1">${esc(o.rem)}</textarea></label><div class="mt-2">${lab("bf_sig", "DO Signature (type full name)", "", o.sig)}</div>
 <div class="grid grid-cols-2 gap-3 mt-4"><button data-a="bfSave" class="min-h-[48px] border-2 border-blue-500 text-blue-600 font-semibold rounded-lg tap-active">SAVE DRAFT</button><button data-a="bfSave" data-fin="1" class="${BTN} text-sm">FINISH ${br ? "BRIEFING" : "DE-BRIEFING"}</button></div><button data-a="bfPdf" class="w-full mt-3 min-h-[44px] border-2 border-gray-300 text-gray-600 font-semibold rounded-lg tap-active">EXPORT PDF</button>`,
@@ -1464,15 +1480,8 @@ ${frmBtns(f)}<div class="flex gap-2 overflow-x-auto pb-2">${tab("all", "ALL TASK
       }
       function bfPrint(f, k, o) {
         const br = k === "brief",
-          tb = (l) =>
-            `<table><tr><th>NAME</th><th>ATTENDANCE</th><th>REMARKS</th></tr>${l
-              .filter((x) => x.n.trim())
-              .map(
-                (x) =>
-                  `<tr><td>${esc(x.n)}</td><td>${esc(x.a)}</td><td>${esc(x.r)}</td></tr>`,
-              )
-              .join("")}</table>`;
-        return `<h2>Duty Shift ${br ? "Briefing" : "De-briefing"}</h2><div><b>Ground Operations • Hoarafushi Airport</b></div><div class="grid"><div>Date: ${esc(o.date)}</div><div>Duty Officer: ${esc(o.officer)}</div><div>Shift Start / End: ${esc(o.ss)} / ${esc(o.se)}</div><div>Flight: ${esc(f.no)} • ${esc(f.reg)}</div></div><h3>Staff</h3>${tb(o.staff)}<h3>Equipment – Mobile: ${esc(o.mobile)} &nbsp; Radio: ${esc(o.radio)}</h3>${tb(o.eq)}<h3>${br ? "Instruction to shift staff" : "Issues / feedback from turnaround"}</h3><ol>${o.ins.map((x) => `<li>${esc(x) || "&nbsp;"}</li>`).join("")}</ol><div><b>Remarks:</b> ${esc(o.rem)}</div><p><b>DO Signature:</b> ${esc(o.sig)}</p>`;
+          all = [...o.staff, ...o.eq].filter((x) => x.n.trim());
+        return `<h2>Duty Shift ${br ? "Briefing" : "De-briefing"}</h2><div><b>Ground Operations • Hoarafushi Airport</b></div><div class="grid"><div>Date: ${dash(o.date)}</div><div>Duty Officer: ${dash(o.officer)}</div><div>Shift Start / End: ${dash(o.ss)} / ${dash(o.se)}</div><div>Flight: ${dash(f.no)} • ${dash(f.reg)}</div><div>Mobile: ${dash(o.mobile)}</div><div>Radio: ${dash(o.radio)}</div></div><table><tr><th>NAME</th><th>ATTENDANCE</th><th>REMARKS</th></tr>${all.map((x) => `<tr><td>${dash(x.n)}</td><td>${dash(x.a)}</td><td>${dash(x.r)}</td></tr>`).join("") || "<tr><td>-</td><td>-</td><td>-</td></tr>"}</table><h3>${br ? "Instruction to shift staff" : "Issues / feedback from turnaround"}</h3><ol>${o.ins.map((x) => `<li>${dash(x)}</li>`).join("")}</ol><div><b>Remarks:</b> ${dash(o.rem)}</div><p><b>DO Signature:</b> ${dash(o.sig)}</p>`;
       }
 
       /* ---- Flight Turnaround Operation Report ---- */
@@ -1610,7 +1619,7 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
         let inf = "<table>";
         for (let i = 0; i < 9; i += 3)
           inf += `<tr>${I.slice(i, i + 3)
-            .map((a) => `<th>${a[0]}</th><td>${esc(a[1])}</td>`)
+            .map((a) => `<th>${a[0]}</th><td>${dash(a[1])}</td>`)
             .join("")}</tr>`;
         inf += "</table>";
         const tm = `<table><tr><th>IN BOUND</th><th>START</th><th>END</th><th></th><th>START / OPEN</th><th>STOP / CLOSE</th></tr>${opRows(
@@ -1618,20 +1627,20 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
         )
           .map(
             (r) =>
-              `<tr>${r.map((c, i) => (i % 3 === 0 ? `<th>${c}</th>` : `<td>${c}</td>`)).join("")}</tr>`,
+              `<tr>${r.map((c, i) => (i % 3 === 0 ? `<th>${c}</th>` : `<td>${dash(c)}</td>`)).join("")}</tr>`,
           )
           .join("")}</table>`;
         const cell = (c, d, fs) => {
           const a = v[`${c}_${d}_${fs[0]}`],
             b = v[`${c}_${d}_${fs[1]}`];
-          if (!a && !b) return "";
-          return c === "pax"
-            ? `Adult ${a || 0} + Infant ${b || 0} = <b>${(+a || 0) + (+b || 0)}</b>`
-            : `${a || 0} pcs / ${b || 0} kg`;
+          if (!a && !b) return "-";
+          return c === "pax" ? `${a || 0}+${b || 0}` : `${a || 0}/${b || 0}`;
         };
-        const cn = `<table><tr><th></th><th>IN</th><th>OUT</th><th>TRANS</th></tr>${OPCAT.map(([c, t, dirs, fs]) => `<tr><th>${t}</th>${["in", "out", "trans"].map((d) => (dirs.includes(d) ? `<td>${cell(c, d, fs)}</td>` : "<td>—</td>")).join("")}</tr>`).join("")}</table>`;
-        const sp = `<table><tr><th></th>${SPEC.map((x) => `<th>${x[1]}</th>`).join("")}</tr><tr><th>IN</th>${SPEC.map((x) => `<td>${esc(v["sp_" + x[0] + "_in"] || "")}</td>`).join("")}</tr><tr><th>OUT</th>${SPEC.map((x) => `<td>${esc(v["sp_" + x[0] + "_out"] || "")}</td>`).join("")}</tr></table>`;
-        return `<h2>OPERATION DEPARTMENT – Hoarafushi Airport</h2><h3>FLIGHT TURNAROUND OPERATION INFORMATION</h3>${inf}${tm}<h3>SUPERVISOR'S COMMENTS</h3><div style="border:1px solid #999;min-height:50px;padding:4px">${esc(o.sup || "")}</div><h3>PAX / BAGGAGE / CARGO / MAIL</h3>${cn}<h3>SPECIAL HANDLING</h3>${sp}<h3>AIRLINE COMMENTS</h3><div style="border:1px solid #999;min-height:50px;padding:4px">${esc(o.air || "")}</div><p><b>Duty Officer:</b> ${esc(o.officer || "")} &nbsp;&nbsp; <b>DO Signature:</b> ${esc(o.sig || "")}</p>`;
+        const cn = `<table><tr><th></th><th>IN</th><th>OUT</th><th>TRANS</th></tr>${OPCAT.map(([c, t, dirs, fs]) => `<tr><th>${t}</th>${["in", "out", "trans"].map((d) => `<td>${dirs.includes(d) ? cell(c, d, fs) : "-"}</td>`).join("")}</tr>`).join("")}</table>`;
+        const sp = `<table><tr><th></th>${SPEC.map((x) => `<th>${x[1]}</th>`).join("")}</tr><tr><th>IN</th>${SPEC.map((x) => `<td>${dash(v["sp_" + x[0] + "_in"])}</td>`).join("")}</tr><tr><th>OUT</th>${SPEC.map((x) => `<td>${dash(v["sp_" + x[0] + "_out"])}</td>`).join("")}</tr></table>`;
+        const bx = (t) =>
+          `<div style="border:1px solid #999;min-height:34px;padding:3px">${dash(t)}</div>`;
+        return `<h2>OPERATION DEPARTMENT – Hoarafushi Airport</h2><h3>FLIGHT TURNAROUND OPERATION INFORMATION</h3>${inf}${tm}<h3>SUPERVISOR'S COMMENTS</h3>${bx(o.sup)}<h3>PAX / BAGGAGE / CARGO / MAIL</h3>${cn}<h3>SPECIAL HANDLING</h3>${sp}<h3>AIRLINE COMMENTS</h3>${bx(o.air)}<p><b>Duty Officer:</b> ${dash(o.officer)} &nbsp;&nbsp; <b>DO Signature:</b> ${dash(o.sig)}</p>`;
       }
 
       /* ---- Ramp Supervisor Checklist ---- */
@@ -1710,14 +1719,14 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
         return o;
       }
       function rscPrint(f, o) {
-        return `<h2>HOARAFUSHI AIRPORT – RAMP SUPERVISOR CHECKLIST</h2><div class="grid"><div>Date: ${esc(o.date)}</div><div>Flight: ${esc(f.no)} • ${esc(f.reg)}</div></div><table><tr><th style="width:30px">#</th><th>ACTION</th><th style="width:60px">STATUS</th><th>REMARKS</th></tr>${RSC.map(
+        return `<h2>HOARAFUSHI AIRPORT – RAMP SUPERVISOR CHECKLIST</h2><div class="grid"><div>Date: ${dash(o.date)}</div><div>Flight: ${dash(f.no)} • ${dash(f.reg)}</div></div><table><tr><th style="width:18px">#</th><th>ACTION</th><th style="width:34px">STATUS</th><th style="width:60px">REMARKS</th></tr>${RSC.map(
           (t, i) => {
             const it = o.items[i] || {};
-            return `<tr><td>${i + 1}</td><td>${esc(t)}</td><td>${it.s === "ok" ? "✓" : it.s === "na" ? "N/A" : ""}</td><td>${esc(it.r || "")}</td></tr>`;
+            return `<tr><td>${i + 1}</td><td>${esc(t)}</td><td>${it.s === "ok" ? "✓" : it.s === "na" ? "N/A" : "-"}</td><td>${dash(it.r)}</td></tr>`;
           },
         ).join(
           "",
-        )}</table><p><b>Name:</b> ${esc(o.name)} &nbsp;&nbsp; <b>Signature:</b> ${esc(o.sig)}</p>`;
+        )}</table><p><b>Name:</b> ${dash(o.name)} &nbsp;&nbsp; <b>Signature:</b> ${dash(o.sig)}</p>`;
       }
 
       Object.assign(A, {
