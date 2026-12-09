@@ -895,12 +895,20 @@ ${frmBtns(f)}<div class="flex gap-2 overflow-x-auto pb-2">${tab("all", "ALL TASK
           toast("Allow pop-ups to export PDF");
           return;
         }
+        const W = land ? 736 : 504,
+          H = land ? 504 : 736; // A5 printable area (A5 minus 7mm margins) in CSS px
+        const fit =
+          "(function(){var W=" +
+          W +
+          ",H=" +
+          H +
+          ",f=document.getElementById('fit'),k=1;for(var i=0;i<12;i++){f.style.width=(W/k)+'px';f.style.transform='none';var w=f.scrollWidth,h=f.offsetHeight,n=k;if(w>W/k+1)n=Math.min(n,W/w);if(h*k>H)n=Math.min(n,H/h);if(Math.abs(n-k)<0.002)break;k=n}f.style.width=(W/k)+'px';f.style.transformOrigin='0 0';f.style.transform='scale('+k+')'})();";
         w.document.write(
-          `<html><head><meta charset="utf-8"><title>${title}</title><style>@page{size:${land ? "A5 landscape" : "A5"};margin:7mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172B4D;margin:0;font-size:${land ? 7 : 9}px;line-height:1.25;-webkit-print-color-adjust:exact;print-color-adjust:exact}h2{color:#142B4A;font-size:13px;margin:0 0 4px}h3{font-size:10px;margin:7px 0 3px;color:#142B4A}table{border-collapse:collapse;width:100%;margin:3px 0}td,th{border:1px solid #999;padding:2px 3px;text-align:left;word-break:break-word}th{background:#eee}.grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;margin:3px 0}ol{margin:2px 0;padding-left:16px}p{margin:6px 0}tr{page-break-inside:avoid}</style></head><body>${body}</body></html>`,
+          `<html><head><meta charset="utf-8"><title>${title}</title><style>@page{size:${land ? "A5 landscape" : "A5"};margin:7mm}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Arial,sans-serif;color:#172B4D;font-size:${land ? 8 : 10}px;line-height:1.25;-webkit-print-color-adjust:exact;print-color-adjust:exact}#box{width:${W}px;height:${H}px;overflow:hidden}h2{color:#142B4A;font-size:14px;margin:0 0 4px}h3{font-size:11px;margin:7px 0 3px;color:#142B4A}table{border-collapse:collapse;width:100%;margin:3px 0}td,th{border:1px solid #999;padding:2px 3px;text-align:left;word-break:break-word}th{background:#eee}.grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;margin:3px 0}ol{margin:2px 0;padding-left:16px}p{margin:6px 0}</style></head><body><div id="box"><div id="fit">${body}</div></div><script>${fit}<\/script></body></html>`,
         );
         w.document.close();
         w.focus();
-        setTimeout(() => w.print(), 400);
+        setTimeout(() => w.print(), 500);
       }
       const xls = (b) =>
         `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>${b}</body></html>`;
@@ -1354,7 +1362,17 @@ ${frmBtns(f)}<div class="flex gap-2 overflow-x-auto pb-2">${tab("all", "ALL TASK
       /* ================= FORMS: BRIEFING / DE-BRIEFING, OPERATION REPORT, RAMP SUPERVISOR CHECKLIST ================= */
       const FB =
         "px-2 border-2 border-blue-500 text-blue-600 font-semibold rounded-lg tap-active flex items-center justify-center gap-1 min-h-[48px] text-xs";
-      const ATT = ["Present", "AL", "FRL", "DT", "Absent"];
+      const ATT = [
+        "Present",
+        "AL",
+        "FRL",
+        "DT",
+        "SL",
+        "SLM",
+        "LATE",
+        "RELEASE",
+        "Absent",
+      ];
       const DEF_STAFF = [
         "Ahmed Naufal",
         "Ahmed Nabeel 352",
