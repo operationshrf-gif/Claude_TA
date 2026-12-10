@@ -176,7 +176,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
     <script>
       /* ================= CONFIG / HELPERS ================= */
-      const KEY = "att_v1",
+      const APP_VER = "2026-12-10-sync3",
+        KEY = "att_v1",
         PIN = "1234"; // PIN = supervisor PIN for timestamp corrections
       /* ---- SUPABASE: paste your project values (Project Settings > API). Leave empty to run local-only. ---- */
       const SUPABASE_URL = "https://bgmpyeoalrwhudvzhbes.supabase.co",
@@ -1173,7 +1174,7 @@ ${frmBtns(f)}<div class="flex gap-2 overflow-x-auto pb-2">${tab("all", "ALL TASK
                     ? "Cannot reach Supabase. Check SUPABASE_URL (https://xxxx.supabase.co) and your connection."
                     : "See the message above.";
           modal(
-            `<div class="flex items-center justify-between mb-3"><h3 class="font-semibold text-primary text-lg">Sync status</h3><button data-a="close"><span class="material-symbols-outlined">close</span></button></div><div class="text-sm space-y-1"><div>Online: <b>${navigator.onLine}</b></div><div>Live updates: <b>${rtOn ? "connected" : "not connected (checking every 4s)"}</b></div>${!rtOn && rtErr ? `<div class="text-xs text-red-600 break-words">Reason: ${esc(rtErr)}</div>` : ""}<div>Queued changes: <b>${Object.keys(S.q || {}).length}</b></div><div>Last sync: <b>${S.synced ? new Date(S.synced).toLocaleTimeString() : "never"}</b></div></div>${e ? `<div class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words"><b>Error:</b> ${esc(e.msg)} ${esc(e.code)}<br>${esc(e.hint)}</div>` : ""}<div class="mt-3 text-sm text-gray-600">${tip}</div>${!rtOn ? `<div class="mt-3 text-sm text-gray-600">Live updates need Realtime enabled on the tables. In Supabase > SQL Editor run:</div><pre class="mt-1 p-2 bg-gray-100 rounded text-xs overflow-x-auto select-all">alter publication supabase_realtime\nadd table public.flights, public.sessions;</pre><div class="mt-1 text-xs text-gray-500">If it says "already member of publication", Realtime is on for the tables – then the network on this device is probably blocking WebSockets (polling still keeps data in sync).</div>` : ""}<button data-a="retry" class="w-full mt-4 ${BTN}">RETRY NOW</button>`,
+            `<div class="flex items-center justify-between mb-3"><h3 class="font-semibold text-primary text-lg">Sync status</h3><button data-a="close"><span class="material-symbols-outlined">close</span></button></div><div class="text-sm space-y-1"><div>Online: <b>${navigator.onLine}</b></div><div>Live updates: <b>${rtOn ? "connected" : "not connected (checking every 2s)"}</b></div>${!rtOn && rtErr ? `<div class="text-xs text-red-600 break-words">Reason: ${esc(rtErr)}</div>` : ""}<div>Queued changes: <b>${Object.keys(S.q || {}).length}</b></div><div>Last sync: <b>${S.synced ? new Date(S.synced).toLocaleTimeString() : "never"}</b></div><div>App version: <b>${APP_VER}</b></div></div>${e ? `<div class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words"><b>Error:</b> ${esc(e.msg)} ${esc(e.code)}<br>${esc(e.hint)}</div>` : ""}<div class="mt-3 text-sm text-gray-600">${tip}</div>${!rtOn ? `<div class="mt-3 text-sm text-gray-600">Live updates need Realtime enabled on the tables. In Supabase > SQL Editor run:</div><pre class="mt-1 p-2 bg-gray-100 rounded text-xs overflow-x-auto select-all">alter publication supabase_realtime\nadd table public.flights, public.sessions;</pre><div class="mt-1 text-xs text-gray-500">If it says "already member of publication", Realtime is on for the tables – then the network on this device is probably blocking WebSockets (polling still keeps data in sync).</div>` : ""}<button data-a="retry" class="w-full mt-4 ${BTN}">RETRY NOW</button>`,
           );
         },
         retry: () => {
@@ -1962,6 +1963,7 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
       }
       function tick() {
         checks();
+        if (SB) net();
         document.querySelectorAll("[data-lv]").forEach((e) => {
           const h = lv(e.dataset.lv);
           if (e.innerHTML !== h) e.innerHTML = h;
@@ -2194,18 +2196,22 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
           if (!$("#modal").innerHTML) render();
         }
       }
-      async function pull() {
-        // catch-up: fetch everything changed since last pull (5 min margin for clock skew)
-        if (!SB || !navigator.onLine) return;
+      let pulling = 0,
+        pullN = 0;
+      async function pull(full) {
+        // incremental by default; every 15th call (and on start) a full pull to catch rows written by devices with wrong clocks
+        if (!SB || !navigator.onLine || pulling) return;
+        pulling = 1;
         let ch = 0,
           mx = S.lastPull || 0;
+        full = full || !S.lastPull || ++pullN % 15 === 0;
         try {
           for (const t of ["flights", "sessions"]) {
+            let q = SB.from(t).select("*");
+            if (!full)
+              q = q.gt("updated_at", Math.max(0, (S.lastPull || 0) - 12e4));
             const { data, error } = await withTO(
-              SB.from(t)
-                .select("*")
-                .gt("updated_at", Math.max(0, (S.lastPull || 0) - 3e5))
-                .order("updated_at"),
+              q.order("updated_at", { ascending: false }).limit(1000),
             );
             if (error) throw error;
             (data || []).forEach((r) => {
@@ -2215,13 +2221,15 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
           }
           S.lastPull = mx;
           S.synced = Date.now();
+          lastErr = null;
         } catch (e) {
           lastErr = errOf(e);
           console.warn("Supabase pull failed", e);
+          pulling = 0;
           net();
           return;
         }
-        lastErr = null;
+        pulling = 0;
         applied(ch);
         if (!ch) {
           try {
@@ -2294,14 +2302,11 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
         } else if (syncing || q) {
           t = "SYNCING…";
           c = "bg-blue-500 animate-pulse";
-        } else if (rtOn) {
+        } else if (rtOn || (S.synced && Date.now() - S.synced < 20000)) {
           t = "LIVE • SYNCED";
           c = "bg-green-500 animate-pulse";
-        } else if (S.synced) {
-          t = "SYNCED • POLLING";
-          c = "bg-yellow-500";
         } else {
-          t = "CONNECTING…";
+          t = "RECONNECTING…";
           c = "bg-yellow-500 animate-pulse";
         }
         $("#net").textContent = t;
@@ -2335,12 +2340,12 @@ ${OPCAT.map(([c, t, dirs, fs, ph]) => `<div class="mt-4"><div class="font-semibo
       subscribe();
       pull();
       setInterval(tick, 1000);
-      setInterval(pull, 60000);
+      setInterval(() => pull(), 30000);
       setInterval(() => {
         if (!SB || !navigator.onLine) return;
         if (!rtOn) pull();
         else if (!syncing && Object.keys(S.q || {}).length) flush();
-      }, 4000); // fallback polling + queue retry
+      }, 2000); // fallback polling + queue retry
     </script>
   </body>
 </html>
