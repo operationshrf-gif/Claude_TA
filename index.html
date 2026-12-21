@@ -175,19 +175,60 @@
 
     <script>
       /* ================= CONFIG / HELPERS ================= */
-      const APP_VER = "2026-12-21-neon1",
+      const APP_VER = "2026-12-21-neon3",
         KEY = "att_v1",
         PIN = "1234"; // PIN = supervisor PIN for timestamp corrections
-      /* ---- NEON Data API (PostgREST-compatible REST). No login for now = requests run as Neon's `anonymous` role. ---- */
+      /* ---- NEON Data API (PostgREST-compatible REST) + Neon Auth anonymous token (no user login). ---- */
       const NEON_URL =
-          "https://ep-bitter-water-be652qwj.apirest.c-9.us-east-2.aws.neon.tech/neondb/rest/v1",
-        NEON_TOKEN = ""; // NEON_TOKEN: JWT for signed-in users (added when login is enabled)
-      const nHdr = (x) =>
-        Object.assign(
-          { "Content-Type": "application/json" },
-          NEON_TOKEN ? { Authorization: "Bearer " + NEON_TOKEN } : {},
-          x || {},
+        "https://ep-bitter-water-be652qwj.apirest.c-9.us-east-2.aws.neon.tech/neondb/rest/v1";
+      const NEON_AUTH_URL =
+        "https://ep-bitter-water-be652qwj.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth"; // paste "Auth Base URL" from Neon Console > Auth > Configuration, e.g. https://ep-xxxx.neonauth.us-east-2.aws.neon.tech/neondb/auth
+      const NEON_TOKEN = ""; // optional fixed JWT (leave empty)
+      let nTk = null,
+        nExp = 0;
+      async function nTok() {
+        // short-lived anonymous JWT from Neon Auth (GET /token/anonymous), cached until shortly before it expires
+        if (NEON_TOKEN) return NEON_TOKEN;
+        if (!NEON_AUTH_URL)
+          throw {
+            message: "Neon Auth URL is not set",
+            code: "NOAUTH",
+            hint: "Paste the Neon Auth Base URL into NEON_AUTH_URL at the top of the script",
+          };
+        if (nTk && Date.now() < nExp - 60000) return nTk;
+        const r = await fetch(
+          NEON_AUTH_URL.replace(/\/+$/, "") + "/token/anonymous",
         );
+        if (!r.ok) throw await nErr(r);
+        const txt = await r.text();
+        let t = txt.trim();
+        try {
+          const j = JSON.parse(txt);
+          t =
+            j.token ||
+            j.access_token ||
+            j.jwt ||
+            (j.data && (j.data.token || j.data.access_token)) ||
+            "";
+        } catch (e) {}
+        t = String(t).replace(/^"|"$/g, "");
+        if (!/^eyJ/.test(t))
+          throw {
+            message: "Unexpected token response from Neon Auth",
+            code: "AUTHTOKEN",
+            hint: txt.slice(0, 120),
+          };
+        nTk = t;
+        try {
+          nExp =
+            JSON.parse(
+              atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
+            ).exp * 1000;
+        } catch (e) {
+          nExp = Date.now() + 5 * 6e4;
+        }
+        return t;
+      }
       async function nErr(r) {
         let j = {};
         try {
@@ -198,6 +239,25 @@
           code: j.code || String(r.status),
           hint: j.hint || j.details || "",
         };
+      }
+      async function nFetch(url, o) {
+        const go = async () =>
+          fetch(url, {
+            ...o,
+            headers: Object.assign(
+              {
+                "Content-Type": "application/json",
+                Authorization: "Bearer " + (await nTok()),
+              },
+              o.headers || {},
+            ),
+          });
+        let r = await go();
+        if (r.status === 401 && !NEON_TOKEN) {
+          nTk = null;
+          r = await go();
+        }
+        return r;
       }
       function nSel(t) {
         const q = ["select=*"],
@@ -217,7 +277,7 @@
               return b;
             },
             then: (ok, no) =>
-              fetch(NEON_URL + "/" + t + "?" + q.join("&"), { headers: nHdr() })
+              nFetch(NEON_URL + "/" + t + "?" + q.join("&"), {})
                 .then(async (r) =>
                   r.ok
                     ? { data: await r.json(), error: null }
@@ -233,11 +293,11 @@
             from: (t) => ({
               select: () => nSel(t),
               upsert: (rows) =>
-                fetch(NEON_URL + "/" + t, {
+                nFetch(NEON_URL + "/" + t, {
                   method: "POST",
-                  headers: nHdr({
+                  headers: {
                     Prefer: "resolution=merge-duplicates,return=minimal",
-                  }),
+                  },
                   body: JSON.stringify(rows),
                 })
                   .then(async (r) => ({ error: r.ok ? null : await nErr(r) }))
@@ -1218,15 +1278,17 @@ ${frmBtns(f)}<div class="flex gap-2 overflow-x-auto pb-2">${tab("all", "ALL TASK
             m = e ? (e.msg + " " + e.code + " " + e.hint).toLowerCase() : "";
           const tip = !e
             ? "No errors."
-            : /relation|schema cache|pgrst205|42p01|does not exist|could not find/.test(
-                  m,
-                )
-              ? "The tables are missing (or the Data API schema cache is stale). Run neon-setup.sql in the Neon SQL Editor, then click Refresh schema cache on the Data API page."
-              : /42501|permission denied|row-level|policy|role/.test(m)
-                ? "The anonymous role has no access. Run neon-setup.sql in the Neon SQL Editor (it grants access)."
-                : /fetch|network|load failed|timed out|cors/.test(m)
-                  ? "Cannot reach Neon. Check NEON_URL and your connection (the database may be waking up – try again)."
-                  : "See the message above.";
+            : /noauth|authtoken|pgrst30|401|bearer|token|jwt|authoriz/.test(m)
+              ? "Neon needs a token. Paste your Neon Auth Base URL into NEON_AUTH_URL at the top of the script, and make sure Data API > Settings > Authentication is set to Neon Auth and this website is added as a trusted domain in Neon Auth."
+              : /relation|schema cache|pgrst205|42p01|does not exist|could not find/.test(
+                    m,
+                  )
+                ? "The tables are missing (or the Data API schema cache is stale). Run neon-setup.sql in the Neon SQL Editor, then click Refresh schema cache on the Data API page."
+                : /42501|permission denied|row-level|policy|role/.test(m)
+                  ? "The anonymous role has no access. Run neon-setup.sql in the Neon SQL Editor (it grants access)."
+                  : /fetch|network|load failed|timed out|cors/.test(m)
+                    ? "Cannot reach Neon. Check NEON_URL and your connection (the database may be waking up – try again)."
+                    : "See the message above.";
           modal(
             `<div class="flex items-center justify-between mb-3"><h3 class="font-semibold text-primary text-lg">Sync status</h3><button data-a="close"><span class="material-symbols-outlined">close</span></button></div><div class="text-sm space-y-1"><div>Online: <b>${navigator.onLine}</b></div><div>Database: <b>Neon (checks every 3s)</b></div><div>Queued changes: <b>${Object.keys(S.q || {}).length}</b></div><div>Last sync: <b>${S.synced ? new Date(S.synced).toLocaleTimeString() : "never"}</b></div><div>App version: <b>${APP_VER}</b></div></div>${e ? `<div class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words"><b>Error:</b> ${esc(e.msg)} ${esc(e.code)}<br>${esc(e.hint)}</div>` : ""}<div class="mt-3 text-sm text-gray-600">${tip}</div><button data-a="retry" class="w-full mt-4 ${BTN}">RETRY NOW</button>`,
           );
